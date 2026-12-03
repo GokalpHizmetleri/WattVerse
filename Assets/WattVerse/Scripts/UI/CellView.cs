@@ -7,6 +7,7 @@ namespace WattVerse
     public class CellView : MonoBehaviour
     {
         public Image Building;
+        Image shadow;
         Image lifeBg, lifeFill, heatBg, heatFill, warn, spentIcon;
         int index;
         float cell = 64, phase, smokeTimer;
@@ -16,6 +17,9 @@ namespace WattVerse
         {
             index = i;
             phase = (i * 0.618f) % 1f;
+            shadow = UIKit.Img("Shadow", transform, SpriteLib.BuildingShadow());
+            shadow.rectTransform.Fill();
+            shadow.enabled = false;
             Building = UIKit.Img("B", transform, null);
             Building.rectTransform.Fill();
             warn = UIKit.Img("Warn", transform, SpriteLib.Solid(), Palette.Heat.WithA(0f));
@@ -43,8 +47,11 @@ namespace WattVerse
             Bar(lifeBg, lifeFill, 1, px);
             Bar(heatBg, heatFill, 4, px);
             var s = spentIcon.rectTransform;
-            s.anchorMin = s.anchorMax = new Vector2(0.5f, 0.5f);
-            s.sizeDelta = new Vector2(c * 0.5f, c * 0.5f);
+            // small refuel badge in the top-right corner
+            s.anchorMin = s.anchorMax = new Vector2(1f, 1f);
+            s.pivot = new Vector2(1f, 1f);
+            s.anchoredPosition = new Vector2(-px, -px);
+            s.sizeDelta = new Vector2(c * 0.42f, c * 0.42f);
         }
 
         void Bar(Image bg, Image fill, int rowFromBottom, float px)
@@ -62,6 +69,7 @@ namespace WattVerse
             var c = G.S.cells[index];
             bool has = c.id >= 0;
             Building.enabled = has;
+            shadow.enabled = has;
             if (!has)
             {
                 lifeBg.gameObject.SetActive(false); heatBg.gameObject.SetActive(false); spentIcon.enabled = false;
@@ -70,7 +78,7 @@ namespace WattVerse
             }
             var d = Defs.Comps[c.id];
             Building.sprite = SpriteLib.ForComp(d, 0);
-            Building.color = c.spent ? new Color(0.45f, 0.45f, 0.5f, 1f) : Color.white;
+            Building.color = c.spent ? new Color(0.62f, 0.64f, 0.7f, 0.8f) : Color.white;
             spentIcon.enabled = c.spent;
             UpdateBars();
         }

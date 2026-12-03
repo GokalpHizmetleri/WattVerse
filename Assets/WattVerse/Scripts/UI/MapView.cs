@@ -92,8 +92,11 @@ namespace WattVerse
             water.uvRect = new Rect(water.uvRect.x, water.uvRect.y, size.x / (64 * texel), size.y / (64 * texel));
         }
 
+        int[] bakedTerrain;
+
         void Rebake()
         {
+            bakedTerrain = (int[])G.S.terrain.Clone();
             terrainTex = SpriteLib.BakeTerrain(G.S.terrain, Defs.W, Defs.H, terrainTex);
             terrainImg.texture = terrainTex;
         }
@@ -102,8 +105,8 @@ namespace WattVerse
         {
             if (i < 0) { Rebake(); RefreshAll(); return; }
             cells[i].Refresh(true);
-            // terrain may have changed (tree cut)
-            Rebake();
+            // terrain only changes when a tree or rock is cleared
+            if (bakedTerrain == null || bakedTerrain.Length != G.S.terrain.Length || bakedTerrain[i] != G.S.terrain[i]) Rebake();
         }
 
         public void RefreshAll() { foreach (var c in cells) c.Refresh(false); }

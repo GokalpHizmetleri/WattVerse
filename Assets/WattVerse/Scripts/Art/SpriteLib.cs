@@ -280,16 +280,26 @@ namespace WattVerse
         }
 
         // ---------------------------------------------------------------- terrain
+        static readonly Color PineLight = Hex("47A862"), Flower = Hex("FFF2A8"), DirtLight = Hex("B87444"), Shallow = Hex("63CDBA");
+
+        // one raised grass block: bevelled edges so the build grid reads at a glance
         public static void GrassTile(PixelCanvas c, int ox, int oy, int seed)
         {
             c.Rect(ox, oy, ox + 15, oy + 15, Grass);
             var r = new System.Random(seed);
-            for (int k = 0; k < 7; k++)
+            for (int k = 0; k < 4; k++)
             {
-                int x = ox + r.Next(1, 15), y = oy + r.Next(1, 14);
-                c.Set(x, y, GrassDark);
-                if (r.Next(2) == 0) c.Set(x, y - 1, GrassLight);
+                int x = ox + r.Next(2, 12), y = oy + r.Next(4, 13);
+                c.Set(x, y, GrassDark); c.Set(x + 2, y, GrassDark); c.Set(x + 1, y + 1, GrassDark); c.Set(x + 1, y - 1, GrassLight);
             }
+            for (int k = 0; k < 5; k++) c.Set(ox + r.Next(2, 14), oy + r.Next(2, 14), r.Next(2) == 0 ? GrassLight : GrassDark);
+            if (r.Next(5) == 0)
+            {
+                int x = ox + r.Next(3, 12), y = oy + r.Next(4, 12);
+                c.Set(x, y, Flower); c.Set(x, y + 1, GrassDark);
+            }
+            c.HLine(ox + 1, ox + 14, oy, GrassLight); c.VLine(ox, oy, oy + 14, GrassLight);
+            c.HLine(ox + 1, ox + 15, oy + 15, GrassDark); c.VLine(ox + 15, oy + 1, oy + 15, GrassDark);
         }
 
         public static void TreeOn(PixelCanvas c, int ox, int oy, int seed)
@@ -298,20 +308,23 @@ namespace WattVerse
             var r = new System.Random(seed);
             void DrawPine(int px, int py, int h)
             {
+                // soft shadow on the grass under the trunk
+                for (int i = -3; i <= 3; i++) c.Blend(ox + px + i, oy + py + h + 1, Outline.WithA(Mathf.Abs(i) == 3 ? 0.12f : 0.25f));
                 for (int i = 0; i < h; i++)
                 {
-                    int hw = (i + 1) / 2;
+                    int tier = i < h / 2 ? i : i - h / 3;          // two stacked tiers
+                    int hw = Mathf.Max(0, (tier + 1) / 2);
                     t.HLine(px - hw, px + hw, py + i, Pine);
-                    if (hw > 0) t.Set(px + hw, py + i, PineDark);
-                    if (i % 2 == 1) t.Set(px - hw, py + i, GrassDark);
+                    if (hw > 0) { t.Set(px - hw, py + i, PineLight); t.HLine(px + 1, px + hw, py + i, PineDark); }
                 }
-                t.Set(px, py + h, Dirt);
+                t.Set(px, py, PineLight);
+                t.Set(px, py + h, DirtDark); t.Set(px, py + h - 1, Dirt);
             }
             int o = r.Next(0, 2);
-            DrawPine(4 + o, 2, 7);
-            DrawPine(11 - o, 4, 7);
-            DrawPine(7, 7, 7);
-            t.Outline(Hex("1E5E3C"));
+            DrawPine(4 + o, 1, 8);
+            DrawPine(11 - o, 3, 8);
+            DrawPine(7 + o, 6, 8);
+            t.Outline(Hex("17402B"));
             c.Paste(t, ox, oy);
         }
 
@@ -320,11 +333,13 @@ namespace WattVerse
             var t = new PixelCanvas(16, 16);
             var r = new System.Random(seed);
             int peak = 5 + r.Next(0, 4);
+            for (int i = -6; i <= 8; i++) c.Blend(ox + peak + i, oy + 14, Outline.WithA(0.22f));
             for (int y = 2; y <= 13; y++)
             {
                 int hw = Mathf.Clamp((y - 2) * 7 / 11 + 1, 1, 7);
                 t.HLine(peak - hw, peak + hw, y, Rock);
                 t.HLine(peak - hw, peak - 1, y, RockLight);
+                if (y > 9) t.HLine(peak + hw / 2, peak + hw, y, Hex("3A3E55"));
             }
             for (int y = 2; y <= 4; y++) t.HLine(peak - (y - 1), peak + (y - 2), y, White);
             int p2 = peak + 5;
@@ -334,28 +349,37 @@ namespace WattVerse
                 t.HLine(p2 - hw, p2 + hw, y, Rock);
                 t.Set(p2 - hw, y, RockLight);
             }
+            t.Set(p2, 7, White);
             t.Outline(Outline);
             c.Paste(t, ox, oy);
         }
 
-        // whole island baked into one texture; water tiles transparent
+        // whole island baked into one texture; open sea transparent so the animated water shows through
         public static Texture2D BakeTerrain(int[] terrain, int w, int h, Texture2D reuse)
         {
-            const int T = 16;
+            const int T = 16, Cliff = 5;
             var c = new PixelCanvas(w * T, h * T);
             bool Land(int x, int y) => x >= 0 && y >= 0 && x < w && y < h && terrain[y * w + x] != 0;
 
-            // shallow foam around land
-            var foam = SeaLight.WithA(0.55f);
-            for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
+            // shallow water + foam ring hugging the coast (cliffs included)
+            var shallow = Shallow.WithA(0.75f);
+            for (int py = 0; py < h * T; py++)
+            for (int px = 0; px < w * T; px++)
             {
-                if (Land(x, y)) continue;
-                int ox = x * T, oy = y * T;
-                if (Land(x, y - 1)) for (int i = 0; i < T; i++) { c.Blend(ox + i, oy + 6, foam); }
-                if (Land(x - 1, y)) for (int i = 0; i < T; i++) { c.Blend(ox, oy + i, foam); c.Blend(ox + 1, oy + i, foam.WithA(0.3f)); }
-                if (Land(x + 1, y)) for (int i = 0; i < T; i++) { c.Blend(ox + T - 1, oy + i, foam); c.Blend(ox + T - 2, oy + i, foam.WithA(0.3f)); }
-                if (Land(x, y + 1)) for (int i = 0; i < T; i++) { c.Blend(ox + i, oy + T - 1, foam); }
+                int tx = px / T, ty = py / T;
+                if (Land(tx, ty)) continue;
+                float best = 99;
+                for (int ny = ty - 1; ny <= ty + 1; ny++)
+                for (int nx = tx - 1; nx <= tx + 1; nx++)
+                {
+                    if (!Land(nx, ny)) continue;
+                    int x0 = nx * T, x1 = x0 + T - 1, y0 = ny * T, y1 = y0 + T - 1 + (Land(nx, ny + 1) ? 0 : Cliff);
+                    int gx = px < x0 ? x0 - px : px > x1 ? px - x1 : 0;
+                    int gy = py < y0 ? y0 - py : py > y1 ? py - y1 : 0;
+                    best = Mathf.Min(best, Mathf.Sqrt(gx * gx + gy * gy));
+                }
+                if (best <= 1.5f) c.Set(px, py, Color.Lerp(Shallow, White, 0.55f));
+                else if (best <= 7f) c.Set(px, py, best > 6f && ((px + py) & 1) == 0 ? shallow.WithA(0.4f) : shallow);
             }
 
             for (int y = 0; y < h; y++)
@@ -364,21 +388,23 @@ namespace WattVerse
                 if (!Land(x, y)) continue;
                 int ox = x * T, oy = y * T, seed = y * 977 + x * 131;
                 GrassTile(c, ox, oy, seed);
-                if (!Land(x, y - 1)) c.HLine(ox, ox + T - 1, oy, GrassLight);
-                if (!Land(x - 1, y)) c.VLine(ox, oy, oy + T - 1, GrassDark);
+                if (!Land(x, y - 1)) { c.HLine(ox, ox + T - 1, oy, Color.Lerp(GrassLight, White, 0.25f)); c.HLine(ox, ox + T - 1, oy + 1, GrassLight); }
+                if (!Land(x - 1, y)) c.VLine(ox, oy, oy + T - 1, Color.Lerp(GrassLight, White, 0.15f));
                 if (!Land(x + 1, y)) c.VLine(ox + T - 1, oy, oy + T - 1, GrassDark);
                 if (!Land(x, y + 1))
                 {
-                    c.HLine(ox, ox + T - 1, oy + T - 1, GrassDark);
-                    // cliff hanging into the water tile below
+                    // cliff face hanging into the water tile below
                     int cy = oy + T;
-                    c.Rect(ox, cy, ox + T - 1, cy + 3, Dirt);
-                    for (int i = 0; i < T; i += 3) c.Set(ox + i + (y % 2), cy + 1 + (i % 2), DirtDark);
-                    c.HLine(ox, ox + T - 1, cy + 4, DirtDark);
-                    for (int i = 0; i < T; i++) c.Blend(ox + i, cy + 5, Outline.WithA(0.25f));
+                    c.HLine(ox, ox + T - 1, cy - 1, GrassDark);
+                    c.HLine(ox, ox + T - 1, cy, DirtLight);
+                    c.Rect(ox, cy + 1, ox + T - 1, cy + Cliff - 2, Dirt);
+                    for (int i = 0; i < T; i += 4) { c.Set(ox + i + (x % 2) * 2, cy + 2, DirtDark); c.Set(ox + i + 1 + (x % 2), cy + 3, DirtLight); }
+                    c.HLine(ox, ox + T - 1, cy + Cliff - 1, DirtDark);
+                    if (!Land(x - 1, y)) c.VLine(ox, cy, cy + Cliff - 1, DirtDark);
+                    if (!Land(x + 1, y)) c.VLine(ox + T - 1, cy, cy + Cliff - 1, DirtDark);
+                    for (int i = 0; i < T; i++) c.Blend(ox + i, cy + Cliff, Outline.WithA(0.3f));
                 }
             }
-            // obstacles on top so they overlap cleanly
             for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
             {
@@ -393,17 +419,34 @@ namespace WattVerse
         {
             var c = new PixelCanvas(64, 64);
             c.Rect(0, 0, 63, 63, Sea);
+            var r = new System.Random(7);
+            for (int k = 0; k < 40; k++) c.Set(r.Next(64), r.Next(64), Color.Lerp(Sea, SeaDark, 0.5f));
             void Wave(int x, int y)
             {
-                c.HLine(x + 1, x + 3, y, SeaLight);
-                c.Set(x, y + 1, SeaLight); c.Set(x + 4, y + 1, SeaLight);
-                c.HLine(x + 1, x + 3, y + 2, SeaDark.WithA(1f));
+                c.HLine(x + 1, x + 4, y, SeaLight);
+                c.Set(x, y + 1, SeaLight); c.Set(x + 5, y + 1, SeaLight);
+                c.HLine(x + 1, x + 4, y + 1, SeaDark);
             }
-            Wave(6, 8); Wave(40, 22); Wave(18, 44); Wave(50, 56);
-            c.Set(28, 16, SeaLight); c.Set(58, 6, SeaLight); c.Set(10, 30, SeaDark); c.Set(44, 40, SeaDark);
+            Wave(6, 8); Wave(40, 22); Wave(18, 44); Wave(50, 56); Wave(30, 4);
+            c.Set(28, 16, White.WithA(0.8f)); c.Set(58, 34, White.WithA(0.8f)); c.Set(10, 30, SeaLight); c.Set(44, 40, SeaLight);
             var t = c.ToTexture();
             t.wrapMode = TextureWrapMode.Repeat;
             return t;
+        }
+
+        // soft contact shadow placed under every building
+        public static Sprite BuildingShadow()
+        {
+            if (cache.TryGetValue("bshadow", out var s)) return s;
+            var c = new PixelCanvas(16, 16);
+            for (int y = 12; y <= 15; y++)
+            {
+                int hw = y == 12 || y == 15 ? 5 : 7;
+                for (int x = 8 - hw; x < 8 + hw; x++) c.Set(x, y, Outline.WithA(y == 15 ? 0.18f : 0.32f));
+            }
+            s = c.ToSprite();
+            cache["bshadow"] = s;
+            return s;
         }
 
         // ---------------------------------------------------------------- UI frames
@@ -411,30 +454,39 @@ namespace WattVerse
         {
             string ck = "f:" + kind;
             if (cache.TryGetValue(ck, out var s)) return s;
-            var c = new PixelCanvas(12, 12);
+            // 16x18: 16px raised body with a 3px lip + 2px drop shadow underneath
+            var c = new PixelCanvas(16, 18);
             Color fill, hi, lo;
+            int lip = 3;
+            bool inset = false;
             switch (kind)
             {
                 case "button": fill = UI; hi = UILight; lo = UIDark; break;
-                case "buttonDown": fill = UIDark; hi = UIDark; lo = UIDeep; break;
-                case "buttonHover": fill = UILight; hi = Hex("94BBEE"); lo = UI; break;
-                case "buttonGreen": fill = Hex("39B85C"); hi = Hex("5FD67E"); lo = Hex("23803D"); break;
-                case "buttonGray": fill = Hex("5A6680"); hi = Hex("737F99"); lo = Hex("3F4860"); break;
-                case "buttonRed": fill = Hex("D6455E"); hi = Hex("EE6A80"); lo = Hex("962A3D"); break;
-                case "buttonYellow": fill = Hex("F2C230"); hi = Hex("FFE07A"); lo = Hex("B88A12"); break;
-                case "window": fill = UIDeep; hi = UI; lo = Hex("172442"); break;
-                case "slot": fill = UIDark; hi = Hex("26406E"); lo = Hex("38598F"); break;
-                case "dark": fill = Outline.WithA(0.85f); hi = fill; lo = fill; break;
+                case "buttonDown": fill = Hex("3E66A0"); hi = UIDark; lo = UIDark; lip = 1; break;
+                case "buttonHover": fill = UILight; hi = Hex("9CC2F2"); lo = UI; break;
+                case "buttonGreen": fill = Hex("39B85C"); hi = Hex("7BE597"); lo = Hex("23803D"); break;
+                case "buttonGray": fill = Hex("5A6680"); hi = Hex("78849E"); lo = Hex("3F4860"); break;
+                case "buttonRed": fill = Hex("D6455E"); hi = Hex("F27D91"); lo = Hex("962A3D"); break;
+                case "buttonYellow": fill = Hex("F2C230"); hi = Hex("FFE58C"); lo = Hex("B88A12"); break;
+                case "window": fill = UIDeep; hi = Hex("4C6FA8"); lo = Hex("16233F"); lip = 2; break;
+                case "slot": fill = UIDark; hi = Hex("22385F"); lo = Hex("3E5F96"); lip = 1; inset = true; break;
+                case "dark": fill = Outline.WithA(0.88f); hi = Hex("2E3A57"); lo = fill; lip = 1; break;
                 default: fill = UI; hi = UILight; lo = UIDark; break;
             }
-            c.Rect(1, 1, 10, 10, fill);
-            c.HLine(1, 10, 1, hi); c.HLine(2, 9, 2, hi);
-            c.HLine(1, 10, 10, lo); c.HLine(1, 10, 9, lo);
-            c.Outline(K);
-            // round corners
-            c.Erase(0, 0); c.Erase(11, 0); c.Erase(0, 11); c.Erase(11, 11);
-            c.Set(1, 1, K); c.Set(10, 1, K); c.Set(1, 10, K); c.Set(10, 10, K);
-            s = c.ToSprite(25, new Vector4(4, 4, 4, 4));
+            for (int x = 2; x <= 13; x++) { c.Set(x, 16, Outline.WithA(0.35f)); c.Set(x, 17, Outline.WithA(0.15f)); }
+            c.Rect(1, 1, 14, 14, fill);
+            if (inset) { c.HLine(1, 14, 1, hi); c.HLine(1, 14, 2, hi); c.HLine(1, 14, 14, lo); }
+            else
+            {
+                c.HLine(2, 13, 1, hi); c.HLine(2, 13, 2, Color.Lerp(fill, hi, 0.5f));
+                c.VLine(1, 2, 14 - lip, Color.Lerp(fill, hi, 0.5f));
+                for (int i = 0; i < lip; i++) c.HLine(1, 14, 14 - i, lo);
+                c.Set(2, 2, hi);
+            }
+            c.HLine(1, 14, 0, K); c.HLine(1, 14, 15, K); c.VLine(0, 1, 14, K); c.VLine(15, 1, 14, K);
+            c.Set(1, 1, K); c.Set(14, 1, K); c.Set(1, 14, K); c.Set(14, 14, K);
+            // border: left, bottom (lip + shadow), right, top
+            s = c.ToSprite(25, new Vector4(5, 7, 5, 5));
             s.name = ck;
             cache[ck] = s;
             return s;

@@ -394,9 +394,27 @@ namespace WattVerse
                 {
                     icon.sprite = SpriteLib.ForComp(d);
                     name.text = d.Name;
-                    cost.text = $"<color={H(G.S.money >= d.Cost ? Palette.Money : Palette.Heat)}>{Num.Money(d.Cost)}</color>";
+                    cost.text = $"<color={H(G.S.money >= d.Cost ? Palette.Money : Palette.Heat)}>{Num.Money(d.Cost)}</color>  <size=18>{StatLine(d)}</size>";
                 }
             }
+        }
+
+        // short headline stat shown under each build item
+        static string StatLine(CompDef d)
+        {
+            string c(Color col) => H(col);
+            switch (d.Cat)
+            {
+                case Cat.Generator: return $"<color={c(Palette.Power)}>+{Num.Fmt(d.Power)} güç</color>" + (d.Heat > 0 ? $" <color={c(Palette.Heat)}>ısınır</color>" : "");
+                case Cat.Cooler: return $"<color={c(Palette.Cool)}>-{Num.Fmt(d.Rate)} ısı</color>";
+                case Cat.Tank: return $"<color={c(Palette.Cool)}>{Num.Fmt(d.HeatCap)} ısı depo</color>";
+                case Cat.Pipe: return $"<color={c(Palette.Warm)}>{Num.Fmt(d.Rate)} ısı akış</color>";
+                case Cat.Battery: return $"<color={c(Palette.Power)}>+{Num.Fmt(d.PowerCap)} depo</color>";
+                case Cat.Office: return $"<color={c(Palette.Money)}>{Num.Fmt(d.Sell)} güç sat</color>";
+                case Cat.Lab: return $"<color={c(Palette.Research)}>+{Num.Fmt(d.Rp, 1)} AP</color>";
+                case Cat.Booster: return $"<color={c(Palette.Purple)}>+%{Mathf.RoundToInt((float)d.AmpBonus * 100)} komşu</color>";
+            }
+            return "";
         }
 
         void SelectComp(CompDef d)
