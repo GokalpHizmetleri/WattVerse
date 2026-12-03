@@ -143,7 +143,7 @@ namespace WattVerse
             var wantRef = portrait ? new Vector2(1080, 1920) : new Vector2(1920, 1080);
             if (scaler.referenceResolution != wantRef) { scaler.referenceResolution = wantRef; lastCanvasSize = Vector2.zero; return; }
             Portrait = portrait;
-            float left, right = 16, top, bottom;
+            float left, right = 16, top, bottom, fitBottom;
             if (!portrait)
             {
                 topBar.Anchor(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0.5f, 1)).Pos(0, -10, 1020, 100);
@@ -153,11 +153,13 @@ namespace WattVerse
                 buildPanel.anchorMin = new Vector2(0, 0); buildPanel.anchorMax = new Vector2(0, 1); buildPanel.pivot = new Vector2(0, 1);
                 buildPanel.offsetMin = new Vector2(118, 14); buildPanel.offsetMax = new Vector2(118 + 340, -120);
                 tabsGrid.constraintCount = 2;
+                tabsGrid.cellSize = new Vector2(154, 44);
                 listHolder.offsetMax = new Vector2(-6, -160);
                 infoPanel.Anchor(new Vector2(1, 0), new Vector2(1, 0), new Vector2(1, 0)).anchoredPosition = new Vector2(-14, 90);
                 objPanel.Anchor(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0)).Pos(150, 12, 760, 62);
                 left = started ? (buildOpen ? 470 : 120) : 20;
                 top = started ? 120 : 20; bottom = started ? 84 : 20;
+                fitBottom = bottom;
             }
             else
             {
@@ -166,20 +168,24 @@ namespace WattVerse
                 sellRt.Anchor(new Vector2(1, 1), new Vector2(1, 1), new Vector2(1, 1)).Pos(-10, -120, 200, 90);
                 toolbarRt.Anchor(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0)).Pos(0, 10, 7 * 86 + 12, 100);
                 toolbarGrid.constraint = GridLayoutGroup.Constraint.FixedRowCount;
-                float bh = 470;
+                float bh = 440;
                 buildPanel.anchorMin = new Vector2(0, 0); buildPanel.anchorMax = new Vector2(1, 0); buildPanel.pivot = new Vector2(0.5f, 0);
                 buildPanel.offsetMin = new Vector2(10, 120); buildPanel.offsetMax = new Vector2(-10, 120 + bh);
                 tabsGrid.constraintCount = 4;
+                tabsGrid.cellSize = new Vector2(244, 52);
                 listHolder.offsetMax = new Vector2(-6, -110);
                 float infoY = buildOpen ? 120 + bh + 10 : 120;
                 infoPanel.Anchor(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0.5f, 0)).anchoredPosition = new Vector2(0, infoY);
                 objPanel.Anchor(new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1)).Pos(10, -120, size.x - 240, 90);
                 left = 10; right = 10;
                 top = started ? 220 : 20;
-                bottom = started ? (buildOpen ? 120 + bh + 10 : 120) : 20;
+                fitBottom = started ? 120 : 20;
+                bottom = started && buildOpen ? 120 + bh + 10 : fitBottom;
             }
             var area = new Rect(left - size.x / 2, bottom - size.y / 2, size.x - left - right, size.y - top - bottom);
-            Map.Layout(area);
+            // portrait: tiles keep their size when the build sheet opens; the map scrolls above it instead
+            var fit = portrait ? new Rect(left - size.x / 2, fitBottom - size.y / 2, size.x - left - right, size.y - top - fitBottom) : area;
+            Map.Layout(area, fit);
             fx.PixelSize = Mathf.Max(2f, Mathf.Round(Map.Cell / 16f));
             if (title != null)
             {
@@ -331,7 +337,7 @@ namespace WattVerse
             tabs.offsetMin = new Vector2(12, -150); tabs.offsetMax = new Vector2(-12, -52);
             var g = tabsGrid = tabs.gameObject.AddComponent<GridLayoutGroup>();
             g.spacing = new Vector2(8, 8); g.constraint = GridLayoutGroup.Constraint.FixedColumnCount; g.constraintCount = 2;
-            g.cellSize = new Vector2(154, 44);
+            g.cellSize = new Vector2(154, 44); g.childAlignment = TextAnchor.UpperCenter;
             for (int i = 0; i < Defs.Tabs.Length; i++)
             {
                 int idx = i;

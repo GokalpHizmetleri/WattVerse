@@ -50,7 +50,7 @@ namespace WattVerse
 
     public static class Defs
     {
-        public const int W = 24, H = 14;
+        public const int W = 14, H = 24;   // portrait island (phones held upright)
         public const double BasePowerCap = 20;
         public const double StartMoney = 10;
 

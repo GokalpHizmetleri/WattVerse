@@ -9,7 +9,7 @@ namespace WattVerse
     public enum Tool { Inspect, Build, Remove }
 
     // The island: animated sea, baked terrain texture, one CellView per tile, pointer input.
-    public class MapView : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    public class MapView : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler, IBeginDragHandler, IDragHandler, IEndDragHandler
     {
         public RectTransform Root;      // the map rect (W*cell x H*cell), shaken by FX
         public float Cell;
@@ -22,9 +22,13 @@ namespace WattVerse
         Texture2D terrainTex;
         CellView[] cells;
         Image cursor, ghost;
-        bool painting;
-        PointerEventData.InputButton paintButton;
-        int lastPainted = -1;
+        // view: the map can be zoomed (pinch / wheel) and panned (drag); a tap builds
+        public float Zoom = 1.3f;
+        Vector2 pan;
+        Rect area;
+        bool pressed, dragging;
+        int pressCell = -1;
+        float pinchDist;
         GameManager G => GameManager.I;
 
         public void Build(RectTransform parent)
@@ -68,12 +72,14 @@ namespace WattVerse
             RefreshAll();
         }
 
-        public void Layout(Rect area)
+        // area: where the map may be seen now; fit: the area used to size the tiles (so opening
+        // a bottom sheet does not shrink them, the map just becomes scrollable above it)
+        public void Layout(Rect area, Rect fit)
         {
-            float cell = Mathf.Floor(Mathf.Min(area.width / Defs.W, area.height / (Defs.H + 0.3f)));
+            this.area = area;
+            float cell = Mathf.Floor(Mathf.Min(fit.width / Defs.W, fit.height / (Defs.H + 0.3f)));
             Cell = Mathf.Max(16, cell);
             Root.sizeDelta = new Vector2(Cell * Defs.W, Cell * Defs.H);
-            Root.anchoredPosition = area.center;
             terrainImg.rectTransform.offsetMin = Vector2.zero;
             terrainImg.rectTransform.offsetMax = Vector2.zero;
             for (int i = 0; i < cells.Length; i++)
@@ -85,11 +91,42 @@ namespace WattVerse
                 cells[i].Layout(Cell);
             }
             ghost.rectTransform.sizeDelta = cursor.rectTransform.sizeDelta = new Vector2(Cell, Cell);
-            // sea texel matches island texel size
+            ApplyView();
+        }
+
+        public void Layout(Rect area) => Layout(area, area);
+
+        float MaxZoom => Mathf.Max(1f, 170f / Cell);
+
+        void ApplyView()
+        {
+            Zoom = Mathf.Clamp(Zoom, 1f, MaxZoom);
+            Root.localScale = new Vector3(Zoom, Zoom, 1);
+            var size = new Vector2(Root.sizeDelta.x, Root.sizeDelta.y + Cell * 0.3f) * Zoom;
+            float lx = Mathf.Max(0, (size.x - area.width) * 0.5f + Cell * 0.5f);
+            float ly = Mathf.Max(0, (size.y - area.height) * 0.5f + Cell * 0.5f);
+            if (size.x <= area.width) lx = 0;
+            if (size.y <= area.height) ly = 0;
+            pan.x = Mathf.Clamp(pan.x, -lx, lx);
+            pan.y = Mathf.Clamp(pan.y, -ly, ly);
+            Root.anchoredPosition = area.center + pan;
+            // sea texel matches the island texel size
             var parentRt = (RectTransform)water.transform;
-            float texel = Cell / 16f;
-            var size = parentRt.rect.size;
-            water.uvRect = new Rect(water.uvRect.x, water.uvRect.y, size.x / (64 * texel), size.y / (64 * texel));
+            float texel = Cell * Zoom / 16f;
+            var ps = parentRt.rect.size;
+            water.uvRect = new Rect(water.uvRect.x, water.uvRect.y, ps.x / (64 * texel), ps.y / (64 * texel));
+        }
+
+        // zoom keeping the map point under the pointer still
+        public void ZoomAround(Vector2 screen, float factor)
+        {
+            if (Cell <= 0) return;
+            var cam = GetComponentInParent<Canvas>().worldCamera;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(Root, screen, cam, out var local);
+            float before = Zoom;
+            Zoom = Mathf.Clamp(Zoom * factor, 1f, MaxZoom);
+            pan += local * (before - Zoom);
+            ApplyView();
         }
 
         int[] bakedTerrain;
@@ -132,13 +169,26 @@ namespace WattVerse
             int h = PointerCell();
             if (h != Hover) { Hover = h; HoverChanged?.Invoke(h); }
 
-            if (painting)
+            // pinch zoom (two fingers)
+            var ts = Touchscreen.current;
+            int n = 0; Vector2 p0 = default, p1 = default;
+            if (ts != null)
+                foreach (var t in ts.touches)
+                    if (t.press.isPressed) { if (n == 0) p0 = t.position.ReadValue(); else if (n == 1) p1 = t.position.ReadValue(); n++; }
+            if (n >= 2)
             {
-                bool held = paintButton == PointerEventData.InputButton.Right
-                    ? Mouse.current != null && Mouse.current.rightButton.isPressed
-                    : (Mouse.current != null && Mouse.current.leftButton.isPressed) || (Touchscreen.current != null && Touchscreen.current.primaryTouch.press.isPressed);
-                if (!held) painting = false;
-                else if (Hover >= 0 && Hover != lastPainted) Apply(Hover, paintButton, true);
+                float d = (p0 - p1).magnitude;
+                if (pinchDist > 0 && d > 1) ZoomAround((p0 + p1) * 0.5f, d / pinchDist);
+                pinchDist = d;
+                dragging = true;   // a pinch never counts as a tap
+            }
+            else pinchDist = 0;
+
+            // mouse wheel zoom over the map
+            if (Mouse.current != null && Hover >= 0)
+            {
+                float sc = Mouse.current.scroll.ReadValue().y;
+                if (Mathf.Abs(sc) > 0.01f) ZoomAround(Mouse.current.position.ReadValue(), sc > 0 ? 1.12f : 1f / 1.12f);
             }
 
             UpdateCursor();
@@ -201,15 +251,39 @@ namespace WattVerse
         public void OnPointerDown(PointerEventData e)
         {
             int i = PointerCellFrom(e);
-            if (i < 0) return;
-            painting = true;
-            paintButton = e.button;
-            lastPainted = -1;
-            Apply(i, e.button, false);
+            if (e.button == PointerEventData.InputButton.Right) { if (i >= 0) Apply(i, e.button, false); return; }
+            if (e.button != PointerEventData.InputButton.Left) return;
+            pressed = true; dragging = false; pressCell = i;
         }
 
-        public void OnPointerUp(PointerEventData e) { painting = false; }
+        // a tap (press + release without dragging) builds / clears / inspects
+        public void OnPointerUp(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left) return;
+            if (pressed && !dragging)
+            {
+                int i = PointerCellFrom(e);
+                if (i >= 0 && i == pressCell) Apply(i, e.button, false);
+            }
+            pressed = false;
+        }
+
         public void OnPointerExit(PointerEventData e) { }
+
+        public void OnBeginDrag(PointerEventData e) { if (e.button == PointerEventData.InputButton.Left) dragging = true; }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left || pinchDist > 0) return;
+            var cam = e.pressEventCamera;
+            var parent = (RectTransform)Root.parent;
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, e.position, cam, out var now);
+            RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, e.position - e.delta, cam, out var prev);
+            pan += now - prev;
+            ApplyView();
+        }
+
+        public void OnEndDrag(PointerEventData e) { }
 
         int PointerCellFrom(PointerEventData e)
         {
@@ -222,7 +296,6 @@ namespace WattVerse
 
         void Apply(int i, PointerEventData.InputButton button, bool dragging)
         {
-            lastPainted = i;
             var s = G.S;
             var cell = s.cells[i];
             var terr = G.TerrainAt(i);

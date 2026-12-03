@@ -20,6 +20,7 @@ namespace WattVerse
     {
         public int version = 2;
         public int seed;
+        public int w;                 // map width the save was made with (0 = old 24x14 landscape)
         public int[] terrain;
         public Cell[] cells;
         public double money = Defs.StartMoney;
@@ -47,7 +48,7 @@ namespace WattVerse
 
         public static SaveData New(int seed)
         {
-            var s = new SaveData { seed = seed };
+            var s = new SaveData { seed = seed, w = Defs.W };
             s.terrain = MapGen.Generate(seed);
             s.Normalize();
             return s;
@@ -56,6 +57,7 @@ namespace WattVerse
         public void Normalize()
         {
             int n = Defs.W * Defs.H;
+            MigrateOrientation();
             if (terrain == null || terrain.Length != n) terrain = MapGen.Generate(seed);
             if (cells == null || cells.Length != n)
             {
@@ -70,6 +72,28 @@ namespace WattVerse
             }
             upgrades = Resize(upgrades, Defs.Upgrades.Count);
             research = Resize(research, Defs.Research.Count);
+        }
+
+        // saves from the landscape (24x14) build: transpose so the same island stands upright
+        void MigrateOrientation()
+        {
+            if (w == Defs.W) return;
+            int oldW = w == 0 ? Defs.H : w, oldH = Defs.W * Defs.H / Math.Max(1, oldW);
+            if (oldW == Defs.H && oldH == Defs.W && terrain != null && terrain.Length == oldW * oldH)
+            {
+                var t = new int[terrain.Length];
+                var c = cells != null && cells.Length == terrain.Length ? new Cell[cells.Length] : null;
+                for (int y = 0; y < oldH; y++)
+                for (int x = 0; x < oldW; x++)
+                {
+                    int from = y * oldW + x, to = x * Defs.W + y;   // new (x', y') = (y, x)
+                    t[to] = terrain[from];
+                    if (c != null) c[to] = cells[from];
+                }
+                terrain = t;
+                if (c != null) cells = c;
+            }
+            w = Defs.W;
         }
 
         static int[] Resize(int[] a, int n)
@@ -96,7 +120,7 @@ namespace WattVerse
             for (int x = 0; x < w; x++)
             {
                 float nx = x / (float)w - 0.5f, ny = y / (float)h - 0.5f;
-                float d = Mathf.Sqrt(nx * nx * 1.1f + ny * ny * 1.6f);
+                float d = Mathf.Sqrt(nx * nx * 1.6f + ny * ny * 1.1f);
                 float n = Mathf.PerlinNoise(ox + x * 0.18f, oy + y * 0.18f) * 0.7f + Mathf.PerlinNoise(ox * 2 + x * 0.4f, oy + y * 0.4f) * 0.3f;
                 float land = n - d * 0.8f;
                 int v = land > 0.02f ? (int)Terrain.Grass : (int)Terrain.Water;
