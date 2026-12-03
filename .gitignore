@@ -116,3 +116,5 @@ InitTestScene*.unity*
 # WebGL Burst output and stray nested repo
 /[Dd]ata/
 /WattVerse/
+/[Aa]ssets/[Rr]esources/PerformanceTestRun*
+/[Aa]ssets/[Rr]esources.meta
